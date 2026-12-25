@@ -1,6 +1,5 @@
 import bcrypt from 'bcryptjs';
-import jwt from 'jsonwebtoken';
-import { randomUUID } from 'node:crypto';
+import { issueSession, clearSession } from '../utils/session.js';
 import pool from '../config/database.js';
 import { blacklistToken } from '../utils/tokenBlacklist.js';
 import { logActivity, LOG_TYPES, getClientIP } from '../utils/activityLog.js';
@@ -38,22 +37,10 @@ export const register = async (req, res) => {
 
     const user = result.rows[0];
 
-    // Generate token
-    if (!process.env.JWT_SECRET) {
-      console.error('JWT_SECRET not configured');
-      return res.status(500).json({ error: 'Server configuration error' });
-    }
-
-    const token = jwt.sign(
-      { userId: user.id, passwordVersion: 0 },
-      process.env.JWT_SECRET,
-      { expiresIn: process.env.JWT_EXPIRE || '7d', jwtid: randomUUID() }
-    );
-
     res.status(201).json({
       status: 'success',
       message: 'User registered successfully',
-      token,
+      ...issueSession(req, res, user),
       user: {
         id: user.id,
         email: user.email,
@@ -65,7 +52,7 @@ export const register = async (req, res) => {
     });
 
     // Log activity
-    await logActivity(LOG_TYPES.USER_REGISTRATION, user.id, { email }, getClientIP(req));
+    await logActivity(LOG_TYPES.USER_REGISTRATION, user.id, {}, getClientIP(req));
   } catch (error) {
     if (error.code === '23505') return res.status(409).json({ error: 'User already exists' });
     console.error('Registration error:', error);
@@ -84,7 +71,7 @@ export const login = async (req, res) => {
     // Get user
     const result = await pool.query(
       `SELECT id, email, password, password_version, name, role, phone FROM users
-       WHERE LOWER(email) = LOWER($1) ORDER BY (email = $1) DESC, id LIMIT 1`,
+       WHERE LOWER(email) = LOWER($1) AND disabled_at IS NULL ORDER BY (email = $1) DESC, id LIMIT 1`,
       [email]
     );
 
@@ -101,21 +88,9 @@ export const login = async (req, res) => {
       return res.status(401).json({ error: 'Invalid credentials' });
     }
 
-    // Generate token
-    if (!process.env.JWT_SECRET) {
-      console.error('JWT_SECRET not configured');
-      return res.status(500).json({ error: 'Server configuration error' });
-    }
-
-    const token = jwt.sign(
-      { userId: user.id, passwordVersion: user.password_version },
-      process.env.JWT_SECRET,
-      { expiresIn: process.env.JWT_EXPIRE || '7d', jwtid: randomUUID() }
-    );
-
     res.json({
       message: 'Login successful',
-      token,
+      ...issueSession(req, res, user),
       user: {
         id: user.id,
         email: user.email,
@@ -151,6 +126,7 @@ export const getProfile = async (req, res) => {
 export const logout = async (req, res) => {
   try {
     await blacklistToken(req.session.token, req.session.expiry);
+    clearSession(req, res);
 
     res.json({
       status: 'success',
@@ -219,6 +195,7 @@ export const changePassword = async (req, res) => {
       [hashedNewPassword, req.user.id, user.password]
     );
     if (!update.rowCount) return res.status(409).json({ error: 'The password has already changed. Sign in again.' });
+    clearSession(req, res);
 
     res.json({
       status: 'success',

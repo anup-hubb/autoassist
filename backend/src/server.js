@@ -25,6 +25,7 @@ const __dirname = path.dirname(__filename);
 dotenv.config({ path: path.join(__dirname, '../.env') });
 
 const app = express();
+app.set('query parser', 'simple');
 const PORT = parseInt(process.env.PORT, 10) || 5001;
 const env = process.env.NODE_ENV || 'development';
 const dist = fileURLToPath(new URL('../../frontend/dist/', import.meta.url));
@@ -51,21 +52,35 @@ const authLimiter = rateLimit({
   legacyHeaders: false,
   message: { error: 'Too many sign-in attempts. Try again in a few minutes.' }
 });
-app.use(['/api/auth/login', '/api/auth/register'], authLimiter);
+app.use(['/api/auth/login', '/api/auth/register', '/api/auth/change-password'], authLimiter);
 
 // CORS configuration
 app.use(cors({
+  credentials: true,
   origin: process.env.FRONTEND_URL?.split(',').map(origin => origin.trim()) || false
 }));
 
 // Body parsing middleware
-app.use(express.json());
-app.use(express.urlencoded({ extended: true }));
+app.use('/api', (req, res, next) => {
+  res.set('Cache-Control', 'no-store');
+  next();
+});
+app.use(express.json({ limit: '32kb' }));
+app.use('/api', (req, res, next) => {
+  if (req.is('*/*') && !req.is('application/json')) {
+    return res.status(415).json({ error: 'Send JSON data.' });
+  }
+  req.body ??= {};
+  if (Array.isArray(req.body) || JSON.stringify(req.body).includes('\\u0000')) {
+    return res.status(400).json({ error: 'Send a valid JSON object.' });
+  }
+  next();
+});
 
 // Health check endpoint
 app.get('/api/health', async (req, res) => {
   try {
-    await pool.query('SELECT id FROM appointments LIMIT 0');
+    await pool.query('SELECT revision, required_skill, estimate_status FROM appointments LIMIT 0');
     res.json({ status: 'OK', message: 'AutoAssist API and database are ready' });
   } catch {
     res.status(503).json({ error: 'Database is unavailable or has not been migrated' });
@@ -110,16 +125,16 @@ if (existsSync(index)) {
 
 // Error handling middleware
 app.use((err, req, res, next) => {
-  console.error('Error:', err);
-  const statusCode = err.status || err.statusCode || 500;
-  const isProduction = process.env.NODE_ENV === 'production';
-  
-  res.status(statusCode).json({
-    status: 'error',
-    message: statusCode >= 500 ? 'Internal server error' : err.message,
-    ...(process.env.DEBUG && !isProduction && { stack: err.stack }),
-    timestamp: new Date().toISOString()
-  });
+  if (res.headersSent) return next(err);
+  if (err.code === '23505') return res.status(409).json({ error: 'That record already exists.' });
+  if (['23503', '40001', '40P01'].includes(err.code)) {
+    return res.status(409).json({ error: 'The data changed or is still in use. Refresh and try again.' });
+  }
+  const status = err.status || err.statusCode || 500;
+  if (status >= 500) console.error('Request failed:', err.code || err.name, err.message);
+  const message = status >= 500 ? (process.env.NODE_ENV !== 'production' ? err.message : 'Internal server error') : err.type === 'entity.parse.failed' ?
+    'Invalid JSON.' : err instanceof URIError ? 'Invalid URL.' : err.expose ? err.message : 'Invalid request.';
+  res.status(status).json({ error: message });
 });
 
 // Start server and capture the returned server instance for graceful shutdown

@@ -259,6 +259,15 @@ textarea { resize: vertical; }
 .status-in_progress, .status-in-progress, .status-ordered { background: #dfeef9; color: #274d66; }
 .status-completed, .status-received { background: #daf1e5; color: #235a43; }
 .status-cancelled, .status-canceled { background: #f9e1e5; color: #813541; }
+.skill-badge, .estimate-badge {
+  display: inline-flex; width: max-content; max-width: 100%; padding: .22rem .6rem; border-radius: 20px;
+  font-weight: 750; font-size: .68rem; line-height: 1.35; text-transform: capitalize; letter-spacing: .04em;
+}
+.skill-badge { background: #eef7f5; color: #285748; border: 1px solid #b9ddce; }
+.estimate-requested { background: #fbefd0; color: #684905; border-color: #f4d9a3; }
+.estimate-approved { background: #daf1e5; color: #235a43; border-color: #bde1ce; }
+.estimate-declined { background: #f9e1e5; color: #813541; border-color: #efc8ce; }
+.estimate-no_charge { background: #e2eef6; color: #264d69; border-color: #b9d3e6; }
 .request-note { width: fit-content; padding: 5px 9px; border-radius: 7px; font-size: .83rem; }
 .job-grid, .schedule-row { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 150px), 1fr)); gap: 13px; align-items: start; }
 .vehicle-info, .mechanic-info, .report-content { display: grid; gap: 5px; color: var(--muted); margin: 10px 0; font-size: .88rem; }

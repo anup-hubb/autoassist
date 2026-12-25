@@ -1,19 +1,15 @@
-import express from 'express';
+import { resourceRouter, statusFilter } from '../utils/http.js';
 import {
   getAllMechanics,
-  getMechanicById,
-  getMechanicAppointments
+  getMechanicById
 } from '../controllers/mechanic.controller.js';
-import { authenticate } from '../middleware/auth.middleware.js';
+import { getAllAppointments } from '../controllers/appointment.controller.js';
 
-const router = express.Router();
-
-// All routes require authentication
-router.use(authenticate);
+const router = resourceRouter(['admin', 'mechanic'], { status: statusFilter });
 
 router.get('/', getAllMechanics);
 router.get('/:id', getMechanicById);
-router.get('/:id/appointments', getMechanicAppointments);
+router.get('/:id/appointments', getAllAppointments);
 
 export default router;
 

@@ -1,4 +1,4 @@
-import express from 'express';
+import { resourceRouter } from '../utils/http.js';
 import {
   getAllUsers,
   getUserById,
@@ -6,18 +6,16 @@ import {
   deleteUser,
   promoteToMechanic
 } from '../controllers/user.controller.js';
-import { authenticate } from '../middleware/auth.middleware.js';
+import { authorize } from '../middleware/auth.middleware.js';
 
-const router = express.Router();
+const roles = ['admin', 'customer', 'mechanic'];
+const router = resourceRouter(roles, { role: value => roles.includes(value) });
 
-// All routes require authentication
-router.use(authenticate);
-
-router.get('/', getAllUsers);
-router.post('/promote', promoteToMechanic);
+router.get('/', authorize('admin'), getAllUsers);
+router.post('/promote', authorize('admin'), promoteToMechanic);
 router.get('/:id', getUserById);
 router.put('/:id', updateUser);
-router.delete('/:id', deleteUser);
+router.delete('/:id', authorize('admin'), deleteUser);
 
 export default router;
 

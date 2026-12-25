@@ -303,7 +303,8 @@ const CustomerDashboard = () => {
                     dateTime: appointment.appointment_date,
                     status: appointment.status,
                     mechanic: appointment.mechanic_name || 'Unassigned',
-                    estimatedCost: appointment.estimated_cost
+                    estimatedCost: appointment.estimated_cost,
+                    estimate_status: appointment.estimate_status || null,
                   }}
                   userType="customer"
                   onView={(apt) => setSelectedAppointment(apt)}

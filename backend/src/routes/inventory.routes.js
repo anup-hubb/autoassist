@@ -1,4 +1,4 @@
-import express from 'express';
+import { resourceRouter, fields, text } from '../utils/http.js';
 import {
   getAllInventory,
   getInventoryItemById,
@@ -6,20 +6,18 @@ import {
   updateInventoryItem,
   deleteInventoryItem
 } from '../controllers/inventory.controller.js';
-import { authenticate, authorize } from '../middleware/auth.middleware.js';
+import { authorize } from '../middleware/auth.middleware.js';
 
-const router = express.Router();
-
-// All routes require authentication
-router.use(authenticate);
-
-// Get routes - all authenticated users can view
+const router = resourceRouter(['admin', 'mechanic'], {
+  category: value => text(value, 100), lowStock: value => ['true','false'].includes(value)
+});
+const itemFields = ['name', 'part_number', 'category', 'quantity', 'min_stock', 'price', 'description'];
 router.get('/', getAllInventory);
 router.get('/:id', getInventoryItemById);
 
 // Create, update, delete - only admin
-router.post('/', authorize('admin'), createInventoryItem);
-router.put('/:id', authorize('admin'), updateInventoryItem);
+router.post('/', authorize('admin'), fields(...itemFields), createInventoryItem);
+router.put('/:id', authorize('admin'), fields(...itemFields, 'quantity_delta', 'revision'), updateInventoryItem);
 router.delete('/:id', authorize('admin'), deleteInventoryItem);
 
 export default router;

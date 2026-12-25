@@ -63,6 +63,20 @@ CREATE TABLE IF NOT EXISTS appointments (
 -- Create indexes for better performance
 ALTER TABLE users ADD COLUMN IF NOT EXISTS email_verified BOOLEAN DEFAULT FALSE;
 ALTER TABLE users ADD COLUMN IF NOT EXISTS password_version INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE inventory ADD COLUMN IF NOT EXISTS revision INTEGER NOT NULL DEFAULT 1;
+ALTER TABLE users
+    ADD COLUMN IF NOT EXISTS specialties TEXT[] NOT NULL DEFAULT ARRAY['general']::text[],
+    ADD COLUMN IF NOT EXISTS accepting_jobs BOOLEAN NOT NULL DEFAULT TRUE,
+    ADD COLUMN IF NOT EXISTS disabled_at TIMESTAMPTZ;
+
+CREATE TABLE IF NOT EXISTS activity_logs (
+    id SERIAL PRIMARY KEY,
+    log_type VARCHAR(50) NOT NULL,
+    user_id INTEGER REFERENCES users(id) ON DELETE SET NULL,
+    details JSONB,
+    ip_address VARCHAR(45),
+    created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
 
 CREATE TABLE IF NOT EXISTS revoked_sessions (
     fingerprint CHAR(64) PRIMARY KEY,
@@ -96,6 +110,60 @@ ALTER TABLE appointments
     ADD COLUMN IF NOT EXISTS customer_coming BOOLEAN DEFAULT FALSE,
     ADD COLUMN IF NOT EXISTS labor_hours DECIMAL(6, 2);
 
+-- Backfill legacy bookings once. Subsequent migrations preserve dispatch and quote decisions.
+ALTER TABLE appointments
+    ADD COLUMN IF NOT EXISTS required_skill TEXT,
+    ADD COLUMN IF NOT EXISTS duration_minutes INTEGER NOT NULL DEFAULT 60 CHECK (duration_minutes BETWEEN 15 AND 480),
+    ADD COLUMN IF NOT EXISTS estimate_status TEXT CHECK (estimate_status IN ('none','requested','approved','declined','no_charge')),
+    ADD COLUMN IF NOT EXISTS estimate_revision INTEGER NOT NULL DEFAULT 0,
+    ADD COLUMN IF NOT EXISTS estimate_parts NUMERIC(10,2) CHECK (estimate_parts >= 0 AND estimate_parts <= estimated_cost),
+    ADD COLUMN IF NOT EXISTS estimate_notes TEXT,
+    ADD COLUMN IF NOT EXISTS estimate_decided_at TIMESTAMPTZ,
+    ADD COLUMN IF NOT EXISTS actual_parts NUMERIC(10,2) CHECK (actual_parts >= 0 AND actual_parts <= actual_cost),
+    ADD COLUMN IF NOT EXISTS inspection TEXT,
+    ADD COLUMN IF NOT EXISTS odometer_km INTEGER CHECK (odometer_km BETWEEN 0 AND 9999999),
+    ADD COLUMN IF NOT EXISTS quality_checked BOOLEAN NOT NULL DEFAULT FALSE,
+    ADD COLUMN IF NOT EXISTS handoff_reason TEXT,
+    ADD COLUMN IF NOT EXISTS hold_reason TEXT,
+    ADD COLUMN IF NOT EXISTS started_at TIMESTAMPTZ,
+    ADD COLUMN IF NOT EXISTS completed_at TIMESTAMPTZ,
+    ADD COLUMN IF NOT EXISTS picked_up_at TIMESTAMPTZ,
+    ADD COLUMN IF NOT EXISTS revision INTEGER NOT NULL DEFAULT 1;
+
+UPDATE appointments SET required_skill = CASE
+    WHEN lower(service_type) LIKE '%brake%' THEN 'brakes'
+    WHEN lower(service_type) LIKE '%transmission%' THEN 'transmission'
+    WHEN lower(service_type) LIKE '%engine%' THEN 'engine'
+    WHEN lower(service_type) LIKE '%tire%' THEN 'chassis'
+    ELSE 'general' END
+WHERE required_skill IS NULL;
+UPDATE appointments SET estimate_status = CASE
+    WHEN estimated_cost IS NULL OR status IN ('completed','cancelled') THEN 'none'
+    WHEN estimated_cost = 0 THEN 'no_charge'
+    ELSE 'requested' END,
+    estimate_revision = CASE WHEN estimated_cost IS NULL THEN 0 ELSE 1 END
+WHERE estimate_status IS NULL;
+ALTER TABLE appointments
+    ALTER COLUMN required_skill SET NOT NULL,
+    ALTER COLUMN required_skill SET DEFAULT 'general',
+    ALTER COLUMN estimate_status SET NOT NULL,
+    ALTER COLUMN estimate_status SET DEFAULT 'none';
+
+CREATE TABLE IF NOT EXISTS service_events (
+    id SERIAL PRIMARY KEY,
+    appointment_id INTEGER NOT NULL REFERENCES appointments(id) ON DELETE RESTRICT,
+    actor_id INTEGER REFERENCES users(id) ON DELETE SET NULL,
+    actor_role VARCHAR(50) NOT NULL,
+    summary TEXT NOT NULL,
+    staff_only BOOLEAN NOT NULL DEFAULT FALSE,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+CREATE INDEX IF NOT EXISTS idx_service_events_job ON service_events(appointment_id, id DESC);
+CREATE INDEX IF NOT EXISTS idx_appointments_open_mechanic ON appointments(mechanic_id, appointment_date)
+    WHERE status IN ('pending','in_progress');
+CREATE INDEX IF NOT EXISTS idx_appointments_open_vehicle ON appointments(vehicle_id, appointment_date)
+    WHERE status IN ('pending','in_progress');
+
 CREATE TABLE IF NOT EXISTS parts_requests (
     id SERIAL PRIMARY KEY,
     appointment_id INTEGER NOT NULL REFERENCES appointments(id) ON DELETE CASCADE,
@@ -109,6 +177,12 @@ CREATE TABLE IF NOT EXISTS parts_requests (
     canceled_date TIMESTAMP,
     created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
+ALTER TABLE parts_requests
+    ADD COLUMN IF NOT EXISTS inventory_id INTEGER REFERENCES inventory(id) ON DELETE RESTRICT,
+    ADD COLUMN IF NOT EXISTS received_at TIMESTAMPTZ,
+    ADD COLUMN IF NOT EXISTS returned_at TIMESTAMPTZ;
+CREATE INDEX IF NOT EXISTS idx_parts_requests_job ON parts_requests(appointment_id);
+CREATE INDEX IF NOT EXISTS idx_parts_requests_item ON parts_requests(inventory_id);
 CREATE INDEX IF NOT EXISTS idx_parts_requests_mechanic ON parts_requests(mechanic_id);
 CREATE INDEX IF NOT EXISTS idx_users_email ON users(email);
 CREATE INDEX IF NOT EXISTS idx_users_role ON users(role);

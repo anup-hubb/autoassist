@@ -219,6 +219,8 @@ const MechanicDashboard = () => {
     const totalEarnings = completedTasks.reduce((sum, apt) => sum + (parseFloat(apt.actual_cost) || parseFloat(apt.estimated_cost) || 0), 0);
     const pendingParts = partsRequests.filter(p => p.status === 'pending').length;
     const receivedParts = partsRequests.filter(p => p.status === 'received').length;
+    const mySpecialties = (mechanics.find(m => m.id === currentUser?.id)?.specialties || ['general'])
+      .map(s => s.charAt(0).toUpperCase() + s.slice(1));
 
     return (
       <div className="content-section">
@@ -255,6 +257,15 @@ const MechanicDashboard = () => {
           <div className="stat-card" style={{ borderLeft: '4px solid #27ae60' }}>
             <div className="stat-label">✓ Parts Received</div>
             <p className="stat-number">{receivedParts}</p>
+          </div>
+
+          <div className="stat-card" style={{ borderLeft: '4px solid #6c5ce7' }}>
+            <div className="stat-label">🏅 Certified Skills</div>
+            <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, marginTop: 8 }}>
+              {mySpecialties.map(s => (
+                <span key={s} style={{ background: '#eef7f5', color: '#285748', border: '1px solid #b9ddce', borderRadius: 10, padding: '2px 8px', fontSize: '0.75rem', fontWeight: 700 }}>{s}</span>
+              ))}
+            </div>
           </div>
         </div>
 
@@ -318,6 +329,11 @@ const MechanicDashboard = () => {
                   <div className="job-grid">
                     <div>
                       <h3 style={{ margin: '0 0 8px 0' }}>{appointment.service_type}</h3>
+                      {appointment.required_skill && appointment.required_skill !== 'general' && (
+                        <span style={{ display: 'inline-block', background: '#eef7f5', color: '#285748', border: '1px solid #b9ddce', borderRadius: 10, padding: '2px 8px', fontSize: '0.7rem', fontWeight: 700, marginBottom: 6 }}>
+                          Skill: {appointment.required_skill.charAt(0).toUpperCase() + appointment.required_skill.slice(1)}
+                        </span>
+                      )}
                       <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12, fontSize: 14 }}>
                         <div><strong>Customer:</strong> {appointment.customer_name || 'N/A'}</div>
                         <div><strong>Vehicle:</strong> {appointment.make} {appointment.model} {appointment.year}</div>

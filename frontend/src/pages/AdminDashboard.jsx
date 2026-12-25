@@ -6,6 +6,11 @@ import Toast from '../components/Toast.jsx';
 import Modal from '../components/Modal.jsx';
 import { appointmentsAPI, inventoryAPI, mechanicsAPI, partsAPI, usersAPI, vehiclesAPI } from '../services/api';
 
+const MECHANIC_SPECIALTIES = [
+  'general', 'brakes', 'engine', 'diagnostics', 'electrical', 'transmission',
+  'chassis', 'climate', 'diesel', 'hybrid', 'body',
+];
+
 const AdminDashboard = () => {
   const [activeMenu, setActiveMenu] = useState('dashboard');
   const [appointments, setAppointments] = useState([]);
@@ -35,7 +40,7 @@ const AdminDashboard = () => {
   const [selectedItems, setSelectedItems] = useState(new Set());
   const [showEditMechanic, setShowEditMechanic] = useState(false);
   const [mechanicJobs, setMechanicJobs] = useState(null);
-  const [editMechanicForm, setEditMechanicForm] = useState({ id: null, name: '', email: '', phone: '' });
+  const [editMechanicForm, setEditMechanicForm] = useState({ id: null, name: '', email: '', phone: '', specialties: [] });
 
   useEffect(() => {
     loadAllData();
@@ -244,7 +249,10 @@ const AdminDashboard = () => {
   };
 
   const openEditMechanic = (mech) => {
-    setEditMechanicForm({ id: mech.id, name: mech.name || '', email: mech.email || '', phone: mech.phone || '' });
+    setEditMechanicForm({
+      id: mech.id, name: mech.name || '', email: mech.email || '', phone: mech.phone || '',
+      specialties: Array.isArray(mech.specialties) ? mech.specialties : ['general'],
+    });
     setShowEditMechanic(true);
   };
 
@@ -259,14 +267,16 @@ const AdminDashboard = () => {
           name: editMechanicForm.name,
           email: editMechanicForm.email,
           phone: editMechanicForm.phone,
-          password: editMechanicForm.password || undefined
+          password: editMechanicForm.password || undefined,
+          specialties: editMechanicForm.specialties.length ? editMechanicForm.specialties : ['general'],
         });
       } else {
         // Update existing mechanic
         result = await usersAPI.update(editMechanicForm.id, {
           name: editMechanicForm.name,
           email: editMechanicForm.email,
-          phone: editMechanicForm.phone
+          phone: editMechanicForm.phone,
+          specialties: editMechanicForm.specialties.length ? editMechanicForm.specialties : ['general'],
         });
       }
       
@@ -505,7 +515,10 @@ const AdminDashboard = () => {
             mechanics.map(mechanic => (
               <div key={mechanic.id} className="mechanic-card">
                 <h3>{mechanic.name}</h3>
-                <p>{mechanic.specialization || 'General Mechanic'}</p>
+                <p className="muted">{mechanic.specialties && mechanic.specialties.length
+                  ? mechanic.specialties.map(s => s.charAt(0).toUpperCase() + s.slice(1)).join(' · ')
+                  : 'General Mechanic'}</p>
+                <p className="muted">{mechanic.accepting_jobs === false ? 'Not accepting new work' : 'Accepting jobs'}</p>
                 <div className="mechanic-info">
                   <span>📞 {mechanic.phone || 'N/A'}</span>
                   <span>📧 {mechanic.email || 'N/A'}</span>
@@ -585,6 +598,8 @@ const AdminDashboard = () => {
                         mechanic: appointment.mechanic_name || 'Unassigned',
                         mechanic_id: appointment.mechanic_id || null,
                         estimatedCost: appointment.estimated_cost || null,
+                        estimate_status: appointment.estimate_status || null,
+                        required_skill: appointment.required_skill || null,
                         cancel_requested: appointment.cancel_requested || false,
                         cancel_request_reason: appointment.cancel_request_reason || null,
                         cancel_request_status: appointment.cancel_request_status || null,
@@ -827,6 +842,17 @@ const AdminDashboard = () => {
                     <input aria-label="Estimated cost" type="number" min="0" step="0.01" className="form-control" value={selectedAppointment.estimatedCost ?? ''} onChange={(e) => setSelectedAppointment(prev => ({ ...prev, estimatedCost: e.target.value }))} />
                     <button className="btn btn-primary" onClick={async () => { try { await appointmentsAPI.update(selectedAppointment.id, { mechanic_id: selectedAppointment.mechanic_id || null, estimated_cost: selectedAppointment.estimatedCost || null }); setSuccess('Appointment updated'); setSelectedAppointment(null); await loadAllData(); } catch (err) { setError(err.message || 'Failed to update appointment'); } }}>Save</button>
                   </div>
+                  {selectedAppointment.estimate_status && (
+                    <p style={{ marginTop: 6, fontSize: 12, color: selectedAppointment.estimate_status === 'approved' ? '#235a43' : selectedAppointment.estimate_status === 'declined' ? '#813541' : '#684905' }}>
+                      <strong>Estimate:</strong> {selectedAppointment.estimate_status.replace(/_/g, ' ')}
+                    </p>
+                  )}
+                  {selectedAppointment.estimate_status === 'requested' && (
+                    <div style={{ display: 'flex', gap: 8, marginTop: 8 }}>
+                      <button className="btn btn-success" onClick={async () => { try { await appointmentsAPI.update(selectedAppointment.id, { estimate_status: 'approved' }); setSuccess('Estimate approved'); setSelectedAppointment(null); await loadAllData(); } catch (err) { setError(err.message || 'Failed to approve estimate'); } }}>Approve estimate</button>
+                      <button className="btn btn-secondary" onClick={async () => { try { await appointmentsAPI.update(selectedAppointment.id, { estimate_status: 'declined' }); setSuccess('Estimate declined'); setSelectedAppointment(null); await loadAllData(); } catch (err) { setError(err.message || 'Failed to decline estimate'); } }}>Decline</button>
+                    </div>
+                  )}
                 </div>
               </div>
 
@@ -896,7 +922,11 @@ const AdminDashboard = () => {
                   <label>Assign Mechanic</label>
                   <select className="form-control" value={createForm.mechanic_id} onChange={(e) => setCreateForm(prev => ({ ...prev, mechanic_id: e.target.value }))}>
                     <option value="">Unassigned</option>
-                    {mechanics.map(m => <option key={m.id} value={m.id}>{m.name}</option>)}
+                    {mechanics.map(m => (
+                      <option key={m.id} value={m.id}>
+                        {m.name} {(m.specialties && m.specialties.length ? `(skills: ${m.specialties.join(', ')})` : '(general)')}
+                      </option>
+                    ))}
                   </select>
                 </div>
                 <div className="form-group">
@@ -972,6 +1002,26 @@ const AdminDashboard = () => {
                 <div className="form-group">
                   <label>Phone</label>
                   <input className="form-control" value={editMechanicForm.phone} onChange={(e) => setEditMechanicForm(f => ({ ...f, phone: e.target.value }))} />
+                </div>
+                <div className="form-group">
+                  <label style={{ display: 'block', marginBottom: 6 }}>Specialties</label>
+                  <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
+                    {MECHANIC_SPECIALTIES.map(specialty => (
+                      <label key={specialty} className="check-control" style={{ marginBottom: 0 }}>
+                        <input
+                          type="checkbox"
+                          checked={editMechanicForm.specialties.includes(specialty)}
+                          onChange={(e) => {
+                            const next = e.target.checked
+                              ? [...editMechanicForm.specialties, specialty]
+                              : editMechanicForm.specialties.filter(s => s !== specialty);
+                            setEditMechanicForm(f => ({ ...f, specialties: next }));
+                          }}
+                        />
+                        {specialty.charAt(0).toUpperCase() + specialty.slice(1)}
+                      </label>
+                    ))}
+                  </div>
                 </div>
                 {!editMechanicForm.id && <div className="form-group">
                   <label htmlFor="mechanic-password">Initial password for a new account</label>

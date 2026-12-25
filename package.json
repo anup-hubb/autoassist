@@ -5,6 +5,10 @@
   "type": "module",
   "engines": { "node": "^20.19.0 || >=22.12.0" },
   "workspaces": ["backend", "frontend"],
+  "devDependencies": {
+    "@playwright/test": "^1.66.1",
+    "axe-core": "^4.11.0"
+  },
   "scripts": {
     "dev": "node tools/dev.js",
     "build": "npm run build --workspace frontend",

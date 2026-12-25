@@ -1,145 +1,35 @@
-/**
- * Schema validation for API requests
- * Uses joi for robust input validation
- */
+import { only, requireThat, text } from './http.js';
 
-export const validationSchemas = {
-  // Auth schemas
-  register: {
-    email: { type: 'string', maxLength: 255, pattern: '^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$', required: true },
-    password: { type: 'string', minLength: 8, required: true },
-    name: { type: 'string', minLength: 2, maxLength: 100, required: true },
-    phone: { type: 'string', maxLength: 20, pattern: '^[\\d\\-\\+\\(\\)\\s]*$' }
-  },
+export const validName = value => text(value, 100) && value.trim().length >= 2;
+export const validEmail = value => text(value, 255) && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value.trim());
+export const validPhone = value => value == null ||
+  (typeof value === 'string' && /^[\d\-+()\s]{0,20}$/.test(value));
+export const validPassword = value => typeof value === 'string' && value.length >= 8 && Buffer.byteLength(value) <= 72;
 
-  login: {
-    email: { type: 'string', maxLength: 255, pattern: '^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$', required: true },
-    password: { type: 'string', required: true }
-  },
-  changePassword: {
-    currentPassword: { type: 'string', required: true },
-    newPassword: { type: 'string', minLength: 8, required: true }
-  },
-
-  // Appointment schemas
-  createAppointment: {
-    vehicle_id: { type: 'number', required: true },
-    service_type: { type: 'string', minLength: 2, maxLength: 100, required: true },
-    description: { type: 'string', maxLength: 1000 },
-    appointment_date: { type: 'string', format: 'date-time', required: true },
-    estimated_cost: { type: 'number', minimum: 0 }
-  },
-
-  updateAppointment: {
-    service_type: { type: 'string', minLength: 2, maxLength: 100 },
-    description: { type: 'string', maxLength: 1000 },
-    appointment_date: { type: 'string', format: 'date-time' },
-    estimated_cost: { type: 'number', minimum: 0 },
-    actual_cost: { type: 'number', minimum: 0 },
-    status: { type: 'string', enum: ['pending', 'confirmed', 'in-progress', 'completed', 'cancelled'] },
-    cancel_reason: { type: 'string', maxLength: 500 },
-    mechanic_id: { type: 'number' }
-  },
-
-  // Vehicle schemas
-  createVehicle: {
-    make: { type: 'string', minLength: 1, maxLength: 50, required: true },
-    model: { type: 'string', minLength: 1, maxLength: 50, required: true },
-    year: { type: 'number', minimum: 1900, maximum: 2100, required: true },
-    license_plate: { type: 'string', minLength: 1, maxLength: 20, required: true },
-    vin: { type: 'string', minLength: 17, maxLength: 17 }
-  },
-
-  // Inventory schemas
-  createInventoryItem: {
-    part_name: { type: 'string', minLength: 2, maxLength: 100, required: true },
-    part_number: { type: 'string', minLength: 1, maxLength: 50, required: true },
-    quantity: { type: 'number', minimum: 0, required: true },
-    unit_cost: { type: 'number', minimum: 0, required: true },
-    supplier: { type: 'string', maxLength: 100 }
-  }
+const rules = {
+  register: ['email', 'password', 'name', 'phone'],
+  login: ['email', 'password'],
+  changePassword: ['currentPassword', 'newPassword'],
 };
 
-/**
- * Simple validation function without external dependencies
- * Can be replaced with Joi later
- */
-export const validateInput = (data, schema) => {
-  const errors = {};
-
-  for (const [field, rules] of Object.entries(schema)) {
-    const value = data[field];
-
-    // Check required fields
-    if (rules.required && (value === undefined || value === null || value === '')) {
-      errors[field] = `${field} is required`;
-      continue;
-    }
-
-    if (value === undefined || value === null) continue;
-
-    // Type validation
-    if (rules.type && typeof value !== rules.type) {
-      errors[field] = `${field} must be of type ${rules.type}`;
-      continue;
-    }
-
-    // String validations
-    if (typeof value === 'string') {
-      if (rules.minLength && value.length < rules.minLength) {
-        errors[field] = `${field} must be at least ${rules.minLength} characters`;
-      }
-      if (rules.maxLength && value.length > rules.maxLength) {
-        errors[field] = `${field} must be at most ${rules.maxLength} characters`;
-      }
-      if (rules.pattern && !new RegExp(rules.pattern).test(value)) {
-        errors[field] = `${field} format is invalid`;
-      }
-      if (rules.enum && !rules.enum.includes(value)) {
-        errors[field] = `${field} must be one of: ${rules.enum.join(', ')}`;
-      }
-    }
-
-    // Number validations
-    if (typeof value === 'number') {
-      if (rules.minimum !== undefined && value < rules.minimum) {
-        errors[field] = `${field} must be at least ${rules.minimum}`;
-      }
-      if (rules.maximum !== undefined && value > rules.maximum) {
-        errors[field] = `${field} must be at most ${rules.maximum}`;
-      }
+export const validateRequest = action => (req, res, next) => {
+  const body = req.body;
+  only(body, rules[action]);
+  if (action === 'changePassword') {
+    requireThat(text(body.currentPassword) && Buffer.byteLength(body.currentPassword) <= 72 &&
+      validPassword(body.newPassword), 400, 'Enter the current password and a new password of 8 characters to 72 bytes.');
+    requireThat(body.currentPassword !== body.newPassword, 400, 'Choose a different new password.');
+  } else {
+    requireThat(validEmail(body.email), 400, 'Enter a valid email address.');
+    body.email = body.email.trim();
+    if (action === 'register') {
+      requireThat(validName(body.name) && validPhone(body.phone), 400, 'Enter a name and a valid optional phone number.');
+      requireThat(validPassword(body.password), 400, 'Passwords need at least 8 characters and at most 72 bytes.');
+      body.name = body.name.trim();
+    } else {
+      requireThat(typeof body.password === 'string' && body.password.length && Buffer.byteLength(body.password) <= 72,
+        400, 'Enter a valid password.');
     }
   }
-
-  return {
-    valid: Object.keys(errors).length === 0,
-    errors
-  };
-};
-
-/**
- * Middleware to validate request body
- */
-export const validateRequest = (schemaName) => {
-  return (req, res, next) => {
-    const schema = validationSchemas[schemaName];
-    if (!schema) {
-      return next(); // Skip if schema doesn't exist
-    }
-
-    const body = req.body ?? {};
-    if (typeof body.email === 'string') body.email = body.email.trim();
-    if (typeof body.name === 'string') body.name = body.name.trim();
-    const validation = validateInput(body, schema);
-    if (!validation.valid) {
-      return res.status(400).json({
-        status: 'error',
-        message: 'Validation failed',
-        errors: validation.errors,
-        timestamp: new Date().toISOString()
-      });
-    }
-
-    next();
-  };
+  next();
 };
