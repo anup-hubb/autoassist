@@ -4,7 +4,7 @@ import { endpoint, only, requireThat, transaction } from '../utils/http.js';
 import { validEmail, validName, validPassword, validPhone } from '../utils/validation.js';
 import { specialties, validId } from '../../../shared/workshop.js';
 
-const columns = 'id, email, name, role, phone, created_at';
+const columns = 'id, email, name, role, phone, registration_status, created_at';
 const staffColumns = `${columns}, specialties, accepting_jobs, disabled_at`;
 
 function checkSkills(skills) {
@@ -68,6 +68,38 @@ export const updateUser = endpoint(async (req, res) => {
     return result.rows[0];
   });
   res.json({ user });
+});
+
+export const getPendingMechanicRegistrations = endpoint(async (req, res) => {
+  const { rows } = await pool.query(`SELECT id, email, name, phone, specialties, created_at
+    FROM users WHERE role='mechanic' AND registration_status='pending'
+    ORDER BY created_at ASC`);
+  res.json({ registrations: rows });
+});
+
+export const reviewMechanicRegistration = endpoint(async (req, res) => {
+  only(req.body, ['action']);
+  const { id } = req.params;
+  const { action } = req.body;
+  if (!['approve', 'reject'].includes(action)) {
+    throw Object.assign(new Error('Action must be approve or reject.'), { status: 400 });
+  }
+
+  const status = action === 'approve' ? 'approved' : 'rejected';
+
+  const mechanic = await transaction(async (client) => {
+    const { rows } = await client.query(`SELECT id, name, email, registration_status FROM users
+      WHERE id=$1 AND role='mechanic' AND registration_status='pending' FOR UPDATE`, [id]);
+    if (!rows.length) throw Object.assign(new Error('Pending mechanic registration not found.'), { status: 404 });
+
+    const { rows: updated } = await client.query(`UPDATE users SET registration_status=$2::text,
+      accepting_jobs = CASE WHEN $2::text='approved' THEN TRUE ELSE FALSE END,
+      password_version = password_version + 1
+      WHERE id=$1 RETURNING id, email, name, role, phone, registration_status, accepting_jobs`, [id, status]);
+    return updated[0];
+  });
+
+  res.json({ message: `Mechanic registration ${action}d.`, mechanic });
 });
 
 // Preserve the mechanic's identity on closed work orders and revoke every outstanding session.

@@ -77,6 +77,8 @@ export const partsAPI = resource('/parts-requests', 'requests', 'request');
 export const usersAPI = {
   ...resource('/users', 'users', 'user'),
   promoteToMechanic: data => request('post', '/users/promote', { data, field: 'user' }),
+  getPendingMechanics: () => request('get', '/users/pending-mechanics', { field: 'registrations' }),
+  reviewMechanic: (id, action) => request('put', `/users/${id}/review-mechanic`, { data: { action }, field: 'mechanic' }),
 };
 export const mechanicsAPI = {
   getAll: () => request('get', '/mechanics', { field: 'mechanics' }),

@@ -14,7 +14,7 @@ export default function Login({ registration = false }) {
   async function submit(event) {
     event.preventDefault();
     const fields = Object.fromEntries(new FormData(event.currentTarget));
-    const { email, password, name, phone, confirmation } = fields;
+    const { email, password, name, phone, confirmation, accountType } = fields;
     if (registration && confirmation !== password) {
       setError('Passwords do not match.');
       return;
@@ -22,10 +22,17 @@ export default function Login({ registration = false }) {
     setError('');
     setSubmitting(true);
     const result = registration
-      ? await register({ email: email.trim(), name: name.trim(), phone: phone.trim(), password })
+      ? await register({ email: email.trim(), name: name.trim(), phone: phone.trim(), password, role: accountType })
       : await login(email.trim(), password);
-    if (result.success) navigate(`/${result.user.role}`, { replace: true });
-    else setError(result.error);
+    if (result.success) {
+      // Mechanic self-registration awaits admin approval; no session is created.
+      if (registration && result.user?.registration_status === 'pending') {
+        setError('Mechanic registration submitted. An administrator must approve your account before you can sign in.');
+        setSubmitting(false);
+        return;
+      }
+      navigate(`/${result.user.role}`, { replace: true });
+    } else setError(result.error);
     setSubmitting(false);
   }
 
@@ -42,6 +49,14 @@ export default function Login({ registration = false }) {
           {registration && <label>Full name<input name="name" autoComplete="name" minLength={2} maxLength={100} required /></label>}
           <label>Email address<input name="email" type="email" autoComplete="email" placeholder="you@example.com" maxLength={255} required /></label>
           {registration && <label>Phone number <small>(optional)</small><input name="phone" type="tel" maxLength={20} autoComplete="tel" /></label>}
+          {registration && (
+            <label>Account type
+              <select name="accountType" className="form-control" required>
+                <option value="customer">Customer — book services, manage vehicles</option>
+                <option value="mechanic">Mechanic — work assigned jobs (awaits admin approval)</option>
+              </select>
+            </label>
+          )}
           <label htmlFor="auth-password">Password</label>
           <div className="password-field">
             <input id="auth-password" name="password" type={visible ? 'text' : 'password'} autoComplete={registration ? 'new-password' : 'current-password'} minLength={registration ? 8 : undefined} required />

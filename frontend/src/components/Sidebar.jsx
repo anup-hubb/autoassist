@@ -1,7 +1,7 @@
 import React from 'react';
 
 const items = {
-  admin: [['appointments', 'Appointments'], ['inventory', 'Inventory'], ['mechanics', 'Mechanics'], ['parts', 'Parts Requests'], ['reports', 'Reports']],
+  admin: [['appointments', 'Appointments'], ['inventory', 'Inventory'], ['mechanics', 'Mechanics'], ['pending', 'Pending Mechanics'], ['parts', 'Parts Requests'], ['reports', 'Reports']],
   customer: [['appointments', 'My Appointments'], ['book', 'Book Service'], ['history', 'Service History'], ['vehicles', 'My Vehicles']],
   mechanic: [['tasks', 'My Tasks'], ['schedule', 'Schedule'], ['parts', 'Parts Requests'], ['completed', 'Completed Jobs']]
 };

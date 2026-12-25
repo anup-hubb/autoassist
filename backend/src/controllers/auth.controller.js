@@ -6,7 +6,7 @@ import { logActivity, LOG_TYPES, getClientIP } from '../utils/activityLog.js';
 
 export const register = async (req, res) => {
   try {
-    const { email, password, name, phone } = req.body;
+    const { email, password, name, phone, role } = req.body;
     const normalizedEmail = email.toLowerCase();
 
     // Validation
@@ -14,11 +14,14 @@ export const register = async (req, res) => {
       return res.status(400).json({ error: 'Email, password, and name are required' });
     }
 
+    // Only customers can self-register directly. Mechanics register as pending approval.
+    const requestedRole = role === 'mechanic' ? 'mechanic' : 'customer';
+
     // Check if user exists
     if (Buffer.byteLength(password, 'utf8') > 72) {
       return res.status(400).json({ error: 'Password must be at most 72 bytes' });
     }
-    const existingUser = await pool.query('SELECT id FROM users WHERE LOWER(email) = $1', [normalizedEmail]);
+    const existingUser = await pool.query('SELECT id, role, registration_status FROM users WHERE LOWER(email) = $1', [normalizedEmail]);
 
     if (existingUser.rows.length > 0) {
       return res.status(400).json({ error: 'User already exists' });
@@ -27,32 +30,51 @@ export const register = async (req, res) => {
     // Hash password with bcrypt (at least 10 salt rounds)
     const hashedPassword = await bcrypt.hash(password, 12);
 
-    // Insert user - only allow 'customer' role on registration
+    // Mechanics self-register as pending approval; customers are approved immediately.
+    const registrationStatus = requestedRole === 'mechanic' ? 'pending' : 'approved';
+
     const result = await pool.query(
-      `INSERT INTO users (email, password, name, role, phone, email_verified, created_at)
-       VALUES ($1, $2, $3, $4, $5, FALSE, NOW())
-       RETURNING id, email, name, role, phone, created_at`,
-      [normalizedEmail, hashedPassword, name, 'customer', phone || null]
+      `INSERT INTO users (email, password, name, role, phone, email_verified, registration_status, created_at)
+       VALUES ($1, $2, $3, $4, $5, FALSE, $6, NOW())
+       RETURNING id, email, name, role, phone, registration_status, created_at`,
+      [normalizedEmail, hashedPassword, name, requestedRole, phone || null, registrationStatus]
     );
 
     const user = result.rows[0];
 
-    res.status(201).json({
-      status: 'success',
-      message: 'User registered successfully',
-      ...issueSession(req, res, user),
-      user: {
-        id: user.id,
-        email: user.email,
-        name: user.name,
-        role: user.role,
-        phone: user.phone
-      },
-      timestamp: new Date().toISOString()
-    });
+    // Mechanics cannot sign in until an admin approves their registration.
+    if (requestedRole === 'mechanic') {
+      res.status(201).json({
+        status: 'success',
+        message: 'Mechanic registration submitted. An administrator must approve your account before you can sign in.',
+        user: {
+          id: user.id,
+          email: user.email,
+          name: user.name,
+          role: user.role,
+          phone: user.phone,
+          registration_status: user.registration_status
+        },
+        timestamp: new Date().toISOString()
+      });
+    } else {
+      res.status(201).json({
+        status: 'success',
+        message: 'User registered successfully',
+        ...issueSession(req, res, user),
+        user: {
+          id: user.id,
+          email: user.email,
+          name: user.name,
+          role: user.role,
+          phone: user.phone
+        },
+        timestamp: new Date().toISOString()
+      });
+    }
 
     // Log activity
-    await logActivity(LOG_TYPES.USER_REGISTRATION, user.id, {}, getClientIP(req));
+    await logActivity(LOG_TYPES.USER_REGISTRATION, user.id, { role: requestedRole }, getClientIP(req));
   } catch (error) {
     if (error.code === '23505') return res.status(409).json({ error: 'User already exists' });
     console.error('Registration error:', error);
@@ -70,7 +92,7 @@ export const login = async (req, res) => {
 
     // Get user
     const result = await pool.query(
-      `SELECT id, email, password, password_version, name, role, phone FROM users
+      `SELECT id, email, password, password_version, name, role, phone, registration_status FROM users
        WHERE LOWER(email) = LOWER($1) AND disabled_at IS NULL ORDER BY (email = $1) DESC, id LIMIT 1`,
       [email]
     );
@@ -80,6 +102,14 @@ export const login = async (req, res) => {
     }
 
     const user = result.rows[0];
+
+    // Block sign-in for mechanics whose registration has not been approved.
+    if (user.role === 'mechanic' && user.registration_status !== 'approved') {
+      const message = user.registration_status === 'rejected'
+        ? 'This mechanic registration was rejected. Contact the workshop administrator.'
+        : 'Your mechanic registration is pending approval. An administrator will activate your account.';
+      return res.status(403).json({ error: message });
+    }
 
     // Verify password
     const isValidPassword = await bcrypt.compare(password, user.password);

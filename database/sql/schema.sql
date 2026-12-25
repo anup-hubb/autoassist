@@ -67,7 +67,9 @@ ALTER TABLE inventory ADD COLUMN IF NOT EXISTS revision INTEGER NOT NULL DEFAULT
 ALTER TABLE users
     ADD COLUMN IF NOT EXISTS specialties TEXT[] NOT NULL DEFAULT ARRAY['general']::text[],
     ADD COLUMN IF NOT EXISTS accepting_jobs BOOLEAN NOT NULL DEFAULT TRUE,
-    ADD COLUMN IF NOT EXISTS disabled_at TIMESTAMPTZ;
+    ADD COLUMN IF NOT EXISTS disabled_at TIMESTAMPTZ,
+    ADD COLUMN IF NOT EXISTS registration_status VARCHAR(20) NOT NULL DEFAULT 'approved'
+      CHECK (registration_status IN ('approved', 'pending', 'rejected'));
 
 CREATE TABLE IF NOT EXISTS activity_logs (
     id SERIAL PRIMARY KEY,

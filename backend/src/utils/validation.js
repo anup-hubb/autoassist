@@ -7,7 +7,7 @@ export const validPhone = value => value == null ||
 export const validPassword = value => typeof value === 'string' && value.length >= 8 && Buffer.byteLength(value) <= 72;
 
 const rules = {
-  register: ['email', 'password', 'name', 'phone'],
+  register: ['email', 'password', 'name', 'phone', 'role'],
   login: ['email', 'password'],
   changePassword: ['currentPassword', 'newPassword'],
 };
@@ -26,6 +26,7 @@ export const validateRequest = action => (req, res, next) => {
       requireThat(validName(body.name) && validPhone(body.phone), 400, 'Enter a name and a valid optional phone number.');
       requireThat(validPassword(body.password), 400, 'Passwords need at least 8 characters and at most 72 bytes.');
       body.name = body.name.trim();
+      requireThat(body.role === undefined || ['customer', 'mechanic'].includes(body.role), 400, 'Invalid role.');
     } else {
       requireThat(typeof body.password === 'string' && body.password.length && Buffer.byteLength(body.password) <= 72,
         400, 'Enter a valid password.');

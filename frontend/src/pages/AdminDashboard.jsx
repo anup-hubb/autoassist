@@ -41,6 +41,7 @@ const AdminDashboard = () => {
   const [showEditMechanic, setShowEditMechanic] = useState(false);
   const [mechanicJobs, setMechanicJobs] = useState(null);
   const [editMechanicForm, setEditMechanicForm] = useState({ id: null, name: '', email: '', phone: '', specialties: [] });
+  const [pendingMechanics, setPendingMechanics] = useState([]);
 
   useEffect(() => {
     loadAllData();
@@ -50,11 +51,12 @@ const AdminDashboard = () => {
 
   const loadAllData = async () => {
     try {
-      const [aptRes, invRes, mechRes, partsRes] = await Promise.all([
+      const [aptRes, invRes, mechRes, partsRes, pendingRes] = await Promise.all([
         appointmentsAPI.getAll(),
         inventoryAPI.getAll(),
         mechanicsAPI.getAll(),
-        partsAPI.getAll()
+        partsAPI.getAll(),
+        usersAPI.getPendingMechanics().catch(() => ({ registrations: [] }))
       ]);
 
       // Handle wrapped API responses
@@ -75,6 +77,7 @@ const AdminDashboard = () => {
       setInventory(invRes.data || []);
       setMechanics(mechRes.data || []);
       setParts(partsRes.data || []);
+      setPendingMechanics(pendingRes.data || []);
       // initialize per-item quantity inputs
         setQtyInputs(prev => {
           const map = { ...prev };
@@ -549,6 +552,43 @@ const AdminDashboard = () => {
             ))
           )}
         </div>
+
+        {pendingMechanics.length > 0 && (
+          <div className="mechanics-grid" style={{ marginTop: 24 }}>
+            <div className="section-header">
+              <h2 style={{ fontSize: '1.4rem', marginBottom: 12 }}>⏳ Pending Mechanic Registrations</h2>
+              <p className="muted">Mechanics who signed up and await your approval before they can sign in.</p>
+            </div>
+            {pendingMechanics.map(mech => (
+              <div key={mech.id} className="mechanic-card">
+                <h3>{mech.name}</h3>
+                <p className="muted">{mech.email}</p>
+                <p className="muted">📞 {mech.phone || 'N/A'} · {mech.specialties?.length ? mech.specialties.join(', ') : 'general'}</p>
+                <p className="muted" style={{ fontSize: '0.85rem', color: '#684905' }}>Registered {new Date(mech.created_at).toLocaleDateString()}</p>
+                <div className="mechanic-actions">
+                  <button className="btn btn-sm btn-success" onClick={async () => {
+                    try {
+                      setLoading(true);
+                      await usersAPI.reviewMechanic(mech.id, 'approve');
+                      setSuccess(`${mech.name} approved.`);
+                      await loadAllData();
+                    } catch (err) { setError(err.message || 'Failed to approve'); }
+                    finally { setLoading(false); }
+                  }}>Approve</button>
+                  <button className="btn btn-sm btn-danger" onClick={async () => {
+                    try {
+                      setLoading(true);
+                      await usersAPI.reviewMechanic(mech.id, 'reject');
+                      setSuccess(`${mech.name} rejected.`);
+                      await loadAllData();
+                    } catch (err) { setError(err.message || 'Failed to reject'); }
+                    finally { setLoading(false); }
+                  }}>Reject</button>
+                </div>
+              </div>
+            ))}
+          </div>
+        )}
       </div>
     );
   };
@@ -706,6 +746,9 @@ const AdminDashboard = () => {
         );
 
       case 'mechanics':
+        return renderMechanicsSection();
+
+      case 'pending':
         return renderMechanicsSection();
 
       case 'reports':
